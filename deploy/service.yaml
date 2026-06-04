@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: descheduler-vm-tester
+  namespace: descheduler-vm-tester
+  labels:
+    app: descheduler-vm-tester
+spec:
+  selector:
+    app: descheduler-vm-tester
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

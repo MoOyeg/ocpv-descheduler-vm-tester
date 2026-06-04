@@ -1,0 +1,32 @@
+# OpenShift Descheduler operator install.
+# Apply this FIRST, wait for the CSV to reach Succeeded, then apply
+# descheduler.yaml (the KubeDescheduler CR).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: openshift-kube-descheduler-operator
+  labels:
+    openshift.io/cluster-monitoring: "true"
+---
+apiVersion: operators.coreos.com/v1
+kind: OperatorGroup
+metadata:
+  name: descheduler-operator-group
+  namespace: openshift-kube-descheduler-operator
+spec:
+  targetNamespaces:
+    - openshift-kube-descheduler-operator
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: cluster-kube-descheduler-operator
+  namespace: openshift-kube-descheduler-operator
+spec:
+  # `stable` is the cluster's default channel for this operator
+  # (oc get packagemanifest cluster-kube-descheduler-operator -o jsonpath='{.status.defaultChannel}').
+  channel: stable
+  installPlanApproval: Automatic
+  name: cluster-kube-descheduler-operator
+  source: redhat-operators
+  sourceNamespace: openshift-marketplace

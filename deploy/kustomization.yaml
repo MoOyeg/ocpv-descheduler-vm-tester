@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: descheduler-vm-tester
+resources:
+  - namespace.yaml
+  - rbac.yaml
+  - deployment.yaml
+  - service.yaml
+  - route.yaml
+# Override the image without editing deployment.yaml:
+#   kustomize edit set image quay.io/mooyeg/descheduler-test-app=quay.io/you/img:tag
+images:
+  - name: quay.io/mooyeg/descheduler-test-app
+    newName: quay.io/mooyeg/descheduler-test-app
+    newTag: latest

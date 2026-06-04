@@ -1,0 +1,77 @@
+# kube-burner objectTemplate: a stress-enabled VM whose in-guest agent polls
+# THIS app's controller for its CPU target. Mass-produce these, then drive them
+# all from the GUI's "All VMs" slider.
+#
+# Go-templated for kube-burner: {{.Iteration}}/{{.Replica}} make names unique.
+# inputVars (set in the job): controllerUrl, vmImage.
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  name: kb-stress-{{.Iteration}}-{{.Replica}}
+  labels:
+    app.kubernetes.io/part-of: descheduler-vm-tester
+    kubevirt.io/created-by: kube-burner
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        kubevirt.io/domain: kb-stress-{{.Iteration}}-{{.Replica}}
+    spec:
+      evictionStrategy: LiveMigrate          # descheduler migrates instead of killing
+      terminationGracePeriodSeconds: 30
+      domain:
+        cpu:
+          cores: 1
+        resources:
+          requests:
+            memory: 1Gi
+        devices:
+          disks:
+            - name: rootdisk
+              disk: { bus: virtio }
+            - name: cloudinit
+              disk: { bus: virtio }
+          interfaces:
+            - name: default
+              masquerade: {}
+          rng: {}
+      networks:
+        - name: default
+          pod: {}
+      volumes:
+        - name: rootdisk
+          containerDisk:
+            image: "{{.vmImage}}"
+        - name: cloudinit
+          cloudInitNoCloud:
+            # Compact, stdlib-only agent: poll controller, duty-cycle CPU to the
+            # returned percentage. (The app injects the fuller guest-agent;
+            # this inline version keeps the kube-burner template self-contained.)
+            userData: |
+              #cloud-config
+              write_files:
+                - path: /opt/stress.py
+                  permissions: '0755'
+                  content: |
+                    import json,os,socket,time,urllib.request
+                    from multiprocessing import Process,Value,cpu_count
+                    URL=os.environ.get("CONTROLLER_URL","{{.controllerUrl}}").rstrip("/")
+                    H=socket.gethostname(); W=0.1
+                    def burn(load):
+                      while True:
+                        p=max(0,min(100,load.value))/100.0
+                        if p<=0: time.sleep(W); continue
+                        e=time.perf_counter()+W*p
+                        while time.perf_counter()<e: pass
+                        time.sleep(W*(1-p))
+                    load=Value("d",0.0)
+                    for _ in range(cpu_count()): Process(target=burn,args=(load,),daemon=True).start()
+                    while True:
+                      try:
+                        d=json.load(urllib.request.urlopen(f"{URL}/api/v1/stress?host={H}",timeout=5))
+                        load.value=float(d.get("cpu",0))
+                      except Exception as ex: print("poll err",ex)
+                      time.sleep(5)
+              runcmd:
+                - [ systemd-run, --unit=stress, /usr/bin/python3, /opt/stress.py ]

@@ -1,0 +1,16 @@
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: descheduler-vm-tester
+  namespace: descheduler-vm-tester
+  labels:
+    app: descheduler-vm-tester
+spec:
+  to:
+    kind: Service
+    name: descheduler-vm-tester
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

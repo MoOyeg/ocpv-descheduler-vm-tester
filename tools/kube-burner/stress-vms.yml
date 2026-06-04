@@ -1,0 +1,31 @@
+# kube-burner config: mass-produce stress VMs that poll this app's controller.
+# Run with:  kube-burner init -c tools/kube-burner/stress-vms.yml
+#
+# After it ramps up, open the tester GUI and move the "All VMs" slider — every
+# VM created here picks up the new CPU target and the descheduler starts
+# rebalancing. The vmiLatency / vmimLatency measurements quantify the result.
+global:
+  measurements:
+    - name: vmiLatency       # VM/VMI creation phase latencies
+    - name: vmimLatency      # live-migration phase latencies (descheduler signal)
+
+jobs:
+  - name: stress-vms
+    jobIterations: 20        # 20 VMs; raise for bigger fleets
+    namespace: descheduler-vm-tester
+    namespacedIterations: false
+    qps: 10
+    burst: 10
+    # Churn a slice of the fleet over time to keep node utilization shifting.
+    churn: true
+    churnCycles: 3
+    churnPercent: 10
+    churnDuration: 30m
+    churnDelay: 2m
+    objects:
+      - objectTemplate: stress-vm.yml
+        replicas: 1
+        kind: VirtualMachine
+        inputVars:
+          controllerUrl: "http://descheduler-vm-tester.descheduler-vm-tester.svc.cluster.local:8080"
+          vmImage: "quay.io/containerdisks/fedora:40"

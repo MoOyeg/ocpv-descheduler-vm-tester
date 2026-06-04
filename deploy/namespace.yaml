@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: descheduler-vm-tester
+  labels:
+    # Let KubeVirt VMs and the descheduler treat this as a normal workload ns.
+    app.kubernetes.io/part-of: descheduler-vm-tester

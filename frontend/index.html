@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>OCP-V Descheduler VM Tester</title>
+<style>
+  :root {
+    --bg: #0f1419; --panel: #1b2229; --panel2: #232c35; --fg: #e6edf3;
+    --muted: #8b98a5; --accent: #2b9af3; --ok: #3fb950; --warn: #d29922;
+    --bad: #f85149; --border: #30363d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--fg); }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px;
+           background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  .pill { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--panel2);
+          color: var(--muted); border: 1px solid var(--border); }
+  .pill.ok { color: var(--ok); border-color: var(--ok); }
+  .pill.warn { color: var(--warn); border-color: var(--warn); }
+  .pill.bad { color: var(--bad); border-color: var(--bad); }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em;
+              color: var(--muted); margin: 0 0 10px; }
+  .wide { grid-column: 1 / -1; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 5px;
+           padding: 6px 12px; cursor: pointer; font-size: 13px; }
+  button.ghost { background: transparent; border: 1px solid var(--border); color: var(--fg); }
+  button.danger { background: var(--bad); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  input, select { background: var(--panel2); color: var(--fg); border: 1px solid var(--border);
+                  border-radius: 5px; padding: 5px 8px; font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 500; }
+  table.sortable th[data-sort] { cursor: pointer; user-select: none; }
+  table.sortable th[data-sort]:hover { color: var(--fg); }
+  table.sortable th[data-sort].active { color: var(--accent); }
+  th .arrow { font-size: 10px; opacity: .8; }
+  .bar { height: 14px; background: var(--panel2); border-radius: 3px; overflow: hidden; position: relative; }
+  .bar > span { display: block; height: 100%; }
+  .barlabel { font-size: 11px; color: var(--muted); }
+  .slider-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+  .slider-row input[type=range] { flex: 1; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; }
+  pre { background: #0a0e12; border: 1px solid var(--border); border-radius: 6px; padding: 10px;
+        overflow: auto; max-height: 320px; font-size: 11px; white-space: pre-wrap; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; }
+  .muted { color: var(--muted); }
+  .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🧪 OCP-V Descheduler VM Tester</h1>
+  <span class="pill" id="nsPill" title="Namespace the tester creates VMs in and watches">ns: …</span>
+  <span class="pill" id="kvPill" title="Whether OpenShift Virtualization (KubeVirt) is installed">kubevirt: …</span>
+  <span class="pill" id="deschedPill" title="Installed descheduler profile(s) — KubeVirt* means VMs are live-migrated, not killed">descheduler: …</span>
+  <span class="pill" id="modePill" title="Predictive = simulate only; Automatic = actually evict/migrate"></span>
+  <span class="grow"></span>
+  <a id="consoleLink" href="#" target="_blank" rel="noopener">Open console ↗</a>
+  <label class="muted" title="Refresh all panels every 5 seconds"><input type="checkbox" id="autoRefresh" checked /> auto-refresh</label>
+</header>
+
+<main>
+  <!-- Node utilization / headroom -->
+  <section class="panel wide">
+    <h2>Node utilization &amp; headroom (what the descheduler sees via Prometheus)</h2>
+    <div id="nodes" class="muted">Loading node metrics…</div>
+  </section>
+
+  <!-- Stress control -->
+  <section class="panel">
+    <h2>Stress control</h2>
+    <div class="muted" style="margin-bottom:8px">
+      Master slider drives every VM; per-VM sliders below override it. Driving CPU up
+      raises real host utilization → trips <span class="mono">KubeVirtRelieveAndMigrate</span>.
+    </div>
+    <div class="slider-row" title="Target CPU% every VM's agent burns on each vCPU (0 = idle, 100 = saturate). Sets the fleet default.">
+      <strong style="width:70px">All VMs</strong>
+      <input type="range" min="0" max="100" value="0" id="allCpu" title="Per-vCPU CPU load target for all VMs (0–100%)" />
+      <span class="mono" id="allCpuVal" style="width:46px">0%</span>
+      <span class="muted">CPU</span>
+    </div>
+    <div class="slider-row" title="MB of RAM each VM's agent allocates and keeps resident, to drive node memory utilization.">
+      <span style="width:70px"></span>
+      <input type="range" min="0" max="8192" step="128" value="0" id="allMem" title="RAM each VM holds resident (MB)" />
+      <span class="mono" id="allMemVal" style="width:60px">0 MB</span>
+      <span class="muted">RAM</span>
+    </div>
+    <div id="vmSliders"></div>
+  </section>
+
+  <!-- VM lifecycle -->
+  <section class="panel">
+    <h2>Test workload</h2>
+    <div class="toolbar">
+      <select id="kind" title="Single VM = N independent VirtualMachines (name-0, name-1…). VM Pool = one VirtualMachinePool managing N replicas.">
+        <option value="vm">Single VM</option>
+        <option value="pool">VM Pool</option>
+      </select>
+      <input id="vmName" placeholder="name" value="stress-vm" size="12" title="Base name; VMs are created as name-0, name-1, …" />
+      <span class="muted">×</span>
+      <input id="vmReplicas" type="number" min="1" value="3" size="3" title="count: pool size, or number of single VMs — change it to scale existing workloads up/down" style="width:60px" />
+      <span id="countHint" class="muted"></span>
+    </div>
+    <div class="toolbar">
+      <input id="vmCpu" type="number" min="1" value="2" style="width:60px" title="Number of vCPU cores the guest sees" />
+      <span class="muted">vCPU</span>
+      <input id="vmMem" value="2Gi" size="6" title="Guest RAM as a Kubernetes quantity, e.g. 2Gi, 512Mi" />
+      <span class="muted">RAM</span>
+    </div>
+    <div class="toolbar">
+      <span class="muted">overcommit</span>
+      <input id="vmCpuOC" type="number" min="1" step="0.5" value="1" style="width:60px" title="CPU overcommit ratio (node reserves vCPU/ratio)" />
+      <span class="muted">× CPU</span>
+      <input id="vmMemOC" type="number" min="1" step="0.5" value="1" style="width:60px" title="Memory overcommit ratio (node reserves RAM/ratio; guest still sees full RAM)" />
+      <span class="muted">× RAM</span>
+    </div>
+    <div class="toolbar">
+      <input id="vmImage" class="grow" value="quay.io/containerdisks/fedora:40" title="KubeVirt containerDisk image to boot (must include python3 + cloud-init; pulled Always)" />
+    </div>
+    <div class="toolbar">
+      <span class="muted">guest login</span>
+      <input id="vmUser" size="8" title="Guest username for console/SSH login (set via cloud-init). 'fedora' uses the image's built-in user; any other name creates a sudo user." />
+      <input id="vmPass" size="10" title="Guest password for console/SSH login (set via cloud-init)" />
+      <span class="muted" title="Console: virtctl console <vm> -n &lt;ns&gt;">→ virtctl console</span>
+    </div>
+    <div class="toolbar">
+      <button id="createBtn" title="Create the workload, or scale an existing one to the count above (creates/deletes VMs to match)">Create / apply</button>
+      <button class="ghost danger" id="deleteAllBtn" title="Delete every VM and VM pool this tester created in the namespace">Delete all VMs</button>
+      <span id="createMsg" class="muted"></span>
+    </div>
+    <table class="sortable">
+      <thead><tr>
+        <th data-sort="name" title="Click to sort by VM name">VM</th>
+        <th data-sort="phase" title="Click to sort by phase">Phase</th>
+        <th data-sort="node" title="Click to sort by node placement">Node</th>
+        <th data-sort="agent" title="Click to sort by agent CPU load">Agent</th>
+        <th title="Live-migrate this VM to a chosen (CPU-compatible) node">Migrate to</th>
+        <th title="Set descheduler.alpha.kubernetes.io/prefer-no-eviction so the descheduler won't evict/migrate this VM">No-evict</th>
+        <th></th>
+      </tr></thead>
+      <tbody id="vmTable"></tbody>
+    </table>
+  </section>
+
+  <!-- Migrations -->
+  <section class="panel wide">
+    <h2>Live migrations (descheduler rebalancing signal)</h2>
+    <table>
+      <thead><tr><th>Migration</th><th>VMI</th><th>Phase</th><th>Trigger</th><th>Source → Target</th><th>Created</th><th></th></tr></thead>
+      <tbody id="migTable"><tr><td colspan="7" class="muted">No migrations yet.</td></tr></tbody>
+    </table>
+  </section>
+
+  <!-- Migration limits -->
+  <section class="panel wide">
+    <h2>Migration limits</h2>
+    <div class="row" style="gap:24px; align-items:flex-end; flex-wrap:wrap">
+      <div>
+        <div class="barlabel" style="margin-bottom:4px">Descheduler evictions per run (<span class="mono">spec.evictionLimits</span>)</div>
+        <div class="row">
+          <input id="evTotal" type="number" min="0" style="width:70px" title="Max evictions/migrations the descheduler performs cluster-wide per run (spec.evictionLimits.total)" />
+          <span class="muted">total</span>
+          <input id="evNode" type="number" min="0" style="width:70px" title="Max evictions/migrations per node per run (spec.evictionLimits.node)" />
+          <span class="muted">per node</span>
+        </div>
+      </div>
+      <div>
+        <div class="barlabel" style="margin-bottom:4px">Parallel live migrations (HCO <span class="mono">spec.liveMigrationConfig</span>)</div>
+        <div class="row">
+          <input id="lmCluster" type="number" min="1" style="width:70px" title="Max live migrations running at once across the whole cluster (liveMigrationConfig.parallelMigrationsPerCluster)" />
+          <span class="muted">per cluster</span>
+          <input id="lmNode" type="number" min="1" style="width:70px" title="Max outbound live migrations from a single node at once (liveMigrationConfig.parallelOutboundMigrationsPerNode)" />
+          <span class="muted">per node (outbound)</span>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <label class="muted" title="Throttle guest vCPUs so a busy VM's migration converges"><input type="checkbox" id="lmAutoConverge" /> allowAutoConverge</label>
+          <label class="muted" title="Switch to post-copy if pre-copy stalls (guarantees completion; brief risk if network fails)"><input type="checkbox" id="lmPostCopy" /> allowPostCopy</label>
+        </div>
+      </div>
+      <div class="row">
+        <button id="limitsBtn" title="Patch the KubeDescheduler and HyperConverged CRs with the values above">Apply limits</button>
+        <span id="limitsMsg" class="muted"></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Descheduler logs -->
+  <section class="panel">
+    <h2>Descheduler logs</h2>
+    <div class="toolbar">
+      <button class="ghost" id="logBtn" title="Fetch the latest descheduler pod logs now">Refresh logs</button>
+      <label class="muted" title="Reload the descheduler logs on every 5s cycle and scroll to newest"><input type="checkbox" id="logAuto" checked /> auto-refresh</label>
+      <a id="logConsole" href="#" target="_blank" rel="noopener" class="muted">pods in console ↗</a>
+    </div>
+    <pre id="logs" class="mono">Loading…</pre>
+  </section>
+
+  <!-- Events + links -->
+  <section class="panel">
+    <h2>Namespace events &amp; console links</h2>
+    <div id="links" class="row" style="margin-bottom:10px"></div>
+    <table>
+      <thead><tr><th>Time</th><th>Reason</th><th>Object</th><th>Message</th></tr></thead>
+      <tbody id="eventTable"></tbody>
+    </table>
+  </section>
+</main>
+
+<script src="/ui/app.js"></script>
+</body>
+</html>

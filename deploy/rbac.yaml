@@ -1,0 +1,109 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: descheduler-vm-tester
+  namespace: descheduler-vm-tester
+---
+# Cluster-scoped reads + VM lifecycle the controller needs.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: descheduler-vm-tester
+rules:
+  # VM lifecycle (create/delete test workload) + migration observation.
+  - apiGroups: ["kubevirt.io"]
+    resources:
+      - virtualmachines
+      - virtualmachineinstances
+      - virtualmachineinstancemigrations
+    verbs: ["get", "list", "watch", "create", "delete", "patch"]
+  - apiGroups: ["pool.kubevirt.io"]
+    resources: ["virtualmachinepools"]
+    verbs: ["get", "list", "watch", "create", "delete", "patch"]
+  # Node headroom view.
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+  # Read the console URL (openshift-config-managed/console-public) and any
+  # configmaps we look up.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list"]
+  # Descheduler CR (read + patch evictionLimits) + logs + pods in its namespace.
+  - apiGroups: ["operator.openshift.io"]
+    resources: ["kubedeschedulers"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  # HyperConverged CR — patch liveMigrationConfig (max parallel migrations).
+  - apiGroups: ["hco.kubevirt.io"]
+    resources: ["hyperconvergeds"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list"]
+  # Patch the live virt-launcher pod with the prefer-no-eviction annotation.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["patch"]
+  # KubeVirt presence detection.
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: descheduler-vm-tester
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: descheduler-vm-tester
+subjects:
+  - kind: ServiceAccount
+    name: descheduler-vm-tester
+    namespace: descheduler-vm-tester
+---
+# PromQL against the platform Thanos querier.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: descheduler-vm-tester-monitoring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-monitoring-view
+subjects:
+  - kind: ServiceAccount
+    name: descheduler-vm-tester
+    namespace: descheduler-vm-tester
+---
+# Namespaced write for the stress-state ConfigMap (persist slider levels).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: descheduler-vm-tester-state
+  namespace: descheduler-vm-tester
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "create", "update", "patch"]
+  # cloud-init userData for created VMs ships as a Secret (KubeVirt 2048B cap).
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: descheduler-vm-tester-state
+  namespace: descheduler-vm-tester
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: descheduler-vm-tester-state
+subjects:
+  - kind: ServiceAccount
+    name: descheduler-vm-tester
+    namespace: descheduler-vm-tester

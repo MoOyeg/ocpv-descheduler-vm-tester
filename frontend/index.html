@@ -72,7 +72,13 @@
 <main>
   <!-- Node utilization / headroom -->
   <section class="panel wide">
-    <h2>Node utilization &amp; headroom (what the descheduler sees via Prometheus)</h2>
+    <h2>Node utilization &amp; requests
+      <span class="muted" style="text-transform:none;font-weight:400">
+        — <span style="color:var(--ok)">used</span> = actual load the descheduler acts on;
+        <span style="color:var(--accent)">requested</span> = what the scheduler reserved
+        (the gap is your overcommit)
+      </span>
+    </h2>
     <div id="nodes" class="muted">Loading node metrics…</div>
   </section>
 

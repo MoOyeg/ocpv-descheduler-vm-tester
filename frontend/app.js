@@ -23,23 +23,36 @@ function barColor(u) {
 }
 
 /* --- node utilization ---------------------------------------------------- */
+/* A utilization bar — coloured by load (green/amber/red). */
+function utilBar(util, label) {
+  return `<div class="bar"><span style="width:${pct(util)}%;background:${barColor(util)}"></span></div>
+          <span class="barlabel">${label}</span>`;
+}
+/* A request bar — what the scheduler reserved. Fixed accent colour so it reads
+   as a different metric from the (load-coloured) utilization bar beside it. */
+function reqBar(util, label) {
+  return `<div class="bar"><span style="width:${pct(util)}%;background:var(--accent)"></span></div>
+          <span class="barlabel">${label}</span>`;
+}
+
 function renderNodes(nodes, err) {
   const el = $("nodes");
   if (err) { el.innerHTML = `<span class="pill bad">prometheus error</span> <span class="muted">${err}</span>`; return; }
   if (!nodes || !nodes.length) { el.textContent = "No node metrics."; return; }
-  let html = '<table><thead><tr><th>Node</th><th>CPU</th><th>CPU headroom</th><th>Memory</th><th>PSI(cpu)</th><th></th></tr></thead><tbody>';
+  let html = '<table><thead><tr>'
+    + '<th>Node</th>'
+    + '<th>CPU used</th><th>CPU requested</th><th>CPU headroom</th>'
+    + '<th>Mem used</th><th>Mem requested</th>'
+    + '<th>PSI(cpu)</th><th></th>'
+    + '</tr></thead><tbody>';
   for (const n of nodes) {
     html += `<tr>
       <td class="mono">${n.node}</td>
-      <td style="min-width:160px">
-        <div class="bar"><span style="width:${pct(n.cpuUtil)}%;background:${barColor(n.cpuUtil)}"></span></div>
-        <span class="barlabel">${pct(n.cpuUtil)}% of ${n.cpuCores} cores</span>
-      </td>
+      <td style="min-width:150px">${utilBar(n.cpuUtil, `${pct(n.cpuUtil)}% of ${n.cpuCores} cores`)}</td>
+      <td style="min-width:150px">${reqBar(n.cpuReqUtil, `${pct(n.cpuReqUtil)}% · ${n.cpuReqCores}/${n.cpuAllocCores} cores`)}</td>
       <td class="mono">${n.cpuHeadroomCores} cores</td>
-      <td style="min-width:160px">
-        <div class="bar"><span style="width:${pct(n.memUtil)}%;background:${barColor(n.memUtil)}"></span></div>
-        <span class="barlabel">${pct(n.memUtil)}% · ${n.memAvailGB}/${n.memTotalGB} GB free</span>
-      </td>
+      <td style="min-width:150px">${utilBar(n.memUtil, `${pct(n.memUtil)}% · ${n.memAvailGB}/${n.memTotalGB} GB free`)}</td>
+      <td style="min-width:150px">${reqBar(n.memReqUtil, `${pct(n.memReqUtil)}% · ${n.memReqGB}/${n.memAllocGB} GB`)}</td>
       <td class="mono">${n.cpuPSI}</td>
       <td><a href="${(LINKS.nodes||'')}/${n.node}" target="_blank" rel="noopener">view ↗</a></td>
     </tr>`;

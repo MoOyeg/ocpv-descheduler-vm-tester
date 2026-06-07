@@ -101,20 +101,46 @@ Q_MEM_AVAIL = "node_memory_MemAvailable_bytes"
 # PSI — required by KubeVirtRelieveAndMigrate; shown so users can confirm it's live.
 Q_CPU_PSI = "rate(node_pressure_cpu_waiting_seconds_total[1m])"
 
+# --- Scheduler's view: pod requests vs allocatable (kube-state-metrics) -------
+# What the *kube-scheduler* reserved on each node, not what's actually used.
+# Showing both side-by-side is how overcommit becomes visible: with VM CPU/mem
+# overcommit, requests sit well below actual utilisation. Only count requests
+# from non-terminated pods so the numbers match `oc describe node`.
+_RUNNING = 'max by (namespace, pod) (kube_pod_status_phase{phase=~"Running|Pending"} == 1)'
+Q_CPU_REQ = (
+    'sum by (node) (kube_pod_container_resource_requests{resource="cpu"}'
+    f" * on (namespace, pod) group_left() {_RUNNING})"
+)
+Q_MEM_REQ = (
+    'sum by (node) (kube_pod_container_resource_requests{resource="memory"}'
+    f" * on (namespace, pod) group_left() {_RUNNING})"
+)
+Q_CPU_ALLOC = 'kube_node_status_allocatable{resource="cpu"}'
+Q_MEM_ALLOC = 'kube_node_status_allocatable{resource="memory"}'
+
 
 def node_utilization(prom: Prometheus) -> list[dict]:
-    """Return per-node CPU/memory utilisation + headroom for the GUI.
+    """Return per-node CPU/memory utilisation + requests + headroom for the GUI.
 
-    Each entry: {node, cpuUtil(0-1), cpuCores, cpuHeadroomCores,
-                 memUtil(0-1), memTotalGB, memAvailGB, cpuPSI}
+    Each entry mixes the two views that matter for overcommit:
+      * actual utilisation (what the load-aware descheduler reads):
+        cpuUtil(0-1), cpuCores, cpuHeadroomCores, memUtil(0-1),
+        memTotalGB, memAvailGB, cpuPSI
+      * scheduler requests (what kube-scheduler reserved):
+        cpuReqUtil(0-1), cpuReqCores, cpuAllocCores,
+        memReqUtil(0-1), memReqGB, memAllocGB
     """
     cpu_util = prom.scalar_by_node(Q_CPU_UTIL)
     cores = prom.scalar_by_node(Q_CPU_CORES)
     mem_total = prom.scalar_by_node(Q_MEM_TOTAL)
     mem_avail = prom.scalar_by_node(Q_MEM_AVAIL)
     psi = prom.scalar_by_node(Q_CPU_PSI)
+    cpu_req = prom.scalar_by_node(Q_CPU_REQ)
+    mem_req = prom.scalar_by_node(Q_MEM_REQ)
+    cpu_alloc = prom.scalar_by_node(Q_CPU_ALLOC)
+    mem_alloc = prom.scalar_by_node(Q_MEM_ALLOC)
 
-    nodes = sorted(set(cpu_util) | set(mem_total))
+    nodes = sorted(set(cpu_util) | set(mem_total) | set(cpu_alloc))
     out = []
     for n in nodes:
         c_util = cpu_util.get(n, 0.0)
@@ -122,6 +148,10 @@ def node_utilization(prom: Prometheus) -> list[dict]:
         m_total = mem_total.get(n, 0.0)
         m_avail = mem_avail.get(n, 0.0)
         m_util = (1 - m_avail / m_total) if m_total else 0.0
+        c_req = cpu_req.get(n, 0.0)            # cores
+        c_alloc = cpu_alloc.get(n, 0.0)        # allocatable cores
+        m_req = mem_req.get(n, 0.0)            # bytes
+        m_alloc = mem_alloc.get(n, 0.0)        # allocatable bytes
         out.append(
             {
                 "node": n,
@@ -132,6 +162,12 @@ def node_utilization(prom: Prometheus) -> list[dict]:
                 "memTotalGB": round(m_total / 1e9, 1),
                 "memAvailGB": round(m_avail / 1e9, 1),
                 "cpuPSI": round(psi.get(n, 0.0), 4),
+                "cpuReqUtil": round(c_req / c_alloc, 4) if c_alloc else 0.0,
+                "cpuReqCores": round(c_req, 2),
+                "cpuAllocCores": round(c_alloc, 1),
+                "memReqUtil": round(m_req / m_alloc, 4) if m_alloc else 0.0,
+                "memReqGB": round(m_req / 1e9, 1),
+                "memAllocGB": round(m_alloc / 1e9, 1),
             }
         )
     return out

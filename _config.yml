@@ -1,0 +1,19 @@
+# GitHub Pages — renders README.md as the project landing page.
+title: OCP-V Descheduler VM Tester
+description: >-
+  Prove out, on demand, how the OpenShift Descheduler live-migrates KubeVirt VMs
+  based on real node utilization — and watch it happen from one screen.
+theme: jekyll-theme-cayman
+show_downloads: false
+
+# The app's source tree isn't part of the site — don't let Jekyll try to render it.
+exclude:
+  - backend/
+  - frontend/
+  - guest-agent/
+  - deploy/
+  - descheduler/
+  - tools/
+  - Containerfile
+  - Makefile
+  - .dockerignore

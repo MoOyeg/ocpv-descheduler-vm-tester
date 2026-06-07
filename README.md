@@ -28,6 +28,36 @@ and deep-links into the OpenShift console for the details.
                         └──────────────────────┘
 ```
 
+## What it looks like
+
+The shots below are a single live run: a 4-VM pool packed onto one node, then
+stressed until the descheduler live-migrates a VM off it.
+
+**Node utilization & requests** — driving the sliders pushes `worker26` to **75%
+actual CPU** while its *requested* CPU is only 19%. That gap is the overcommit
+the load-aware descheduler acts on (it reads the green "used" signal, not the
+blue "requested" one).
+
+![Per-node CPU/memory: actual utilization vs scheduler requests, worker26 hot at 75%](docs/screenshots/node-utilization.png)
+
+**Test workload** — the VM pool with each guest agent heartbeating (green dot,
+95% / 1536 MB), co-located on `worker26`. One VM has flipped to `Migrating`.
+
+![Test workload panel: four stress VMs on worker26, one Migrating](docs/screenshots/test-workload.png)
+
+**Live migrations** — the payoff: the descheduler evacuates `worker26`, and the
+GUI shows the resulting `VirtualMachineInstanceMigration` with trigger
+`evacuation/descheduler`, moving `stress-2` from `worker26 → worker25`.
+
+![Live migrations timeline: descheduler-triggered evacuation worker26 to worker25](docs/screenshots/live-migrations.png)
+
+<details>
+<summary>Full dashboard (all panels)</summary>
+
+![Full OCP-V Descheduler VM Tester dashboard](docs/screenshots/dashboard.png)
+
+</details>
+
 ## What it does
 
 - **Creates the test workload** — a single VM or a `VirtualMachinePool`, straight

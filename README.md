@@ -87,15 +87,15 @@ A published image already exists, so you can skip the build entirely:
 
 ```bash
 # 1. Deploy with the pre-built image (creates namespace, RBAC, Deployment, Service, Route)
-make deploy IMG=quay.io/mooyeg/descheduler-test-app:latest
+oc apply -k deploy/
 
 # 2. Open the GUI
-make route
+oc get route descheduler-vm-tester -n descheduler-vm-tester -o jsonpath='https://{.spec.host}{"\n"}'
 ```
 
-`quay.io/mooyeg/descheduler-test-app:latest` is also the default in
-[deploy/deployment.yaml](deploy/deployment.yaml), so `oc apply -k deploy/` works
-with no overrides too.
+`quay.io/mooyeg/descheduler-test-app:latest` is the default image in
+[deploy/kustomization.yaml](deploy/kustomization.yaml), so `oc apply -k deploy/`
+works with no overrides.
 
 ### Option B — build & push your own image
 
@@ -103,11 +103,14 @@ with no overrides too.
 # 1. Build and push to your registry (ENGINE=docker also works; default is podman)
 make build push IMG=quay.io/you/descheduler-vm-tester:latest
 
-# 2. Deploy with your image
-make deploy IMG=quay.io/you/descheduler-vm-tester:latest
+# 2. Point the manifests at your image
+cd deploy && kustomize edit set image quay.io/mooyeg/descheduler-test-app=quay.io/you/descheduler-vm-tester:latest && cd ..
 
-# 3. Open the GUI
-make route
+# 3. Deploy
+oc apply -k deploy/
+
+# 4. Open the GUI
+oc get route descheduler-vm-tester -n descheduler-vm-tester -o jsonpath='https://{.spec.host}{"\n"}'
 ```
 
 Or build directly with podman:
@@ -120,6 +123,14 @@ podman push quay.io/you/descheduler-vm-tester:latest
 RBAC granted (see [deploy/rbac.yaml](deploy/rbac.yaml)): VM/pool lifecycle,
 node + descheduler-pod reads, `cluster-monitoring-view` for PromQL, and console
 URL discovery. Nothing cluster-mutating beyond the test VMs it creates.
+
+### Teardown
+
+```bash
+# Remove the test VMs/pools the tester created first, then the app itself
+oc delete vmpool,vm -n descheduler-vm-tester -l app.kubernetes.io/managed-by=descheduler-vm-tester
+oc delete -k deploy/
+```
 
 ## Use it
 

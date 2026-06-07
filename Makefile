@@ -17,20 +17,10 @@ build: ## Build the controller image ($(IMG))
 push: ## Push the controller image
 	$(ENGINE) push $(IMG)
 
-.PHONY: deploy
-deploy: ## Apply manifests to the cluster with image $(IMG)
-	cd deploy && kustomize edit set image quay.io/mooyeg/descheduler-test-app=$(IMG)
-	oc apply -k deploy/
-	@echo "Route: https://$$(oc get route descheduler-vm-tester -n $(NS) -o jsonpath='{.spec.host}' 2>/dev/null)"
-
-.PHONY: undeploy
-undeploy: ## Remove everything (incl. test VMs)
-	-oc delete vmpool,vm -n $(NS) -l app.kubernetes.io/managed-by=descheduler-vm-tester
-	oc delete -k deploy/ --ignore-not-found
-
-.PHONY: route
-route: ## Print the GUI route URL
-	@echo "https://$$(oc get route descheduler-vm-tester -n $(NS) -o jsonpath='{.spec.host}')"
+# Deploy/undeploy/route are plain manifest applies, not make targets — see README:
+#   oc apply -k deploy/    # deploy (set the image first with `kustomize edit set image` if not using the default)
+#   oc delete -k deploy/   # undeploy (delete test VMs/pools first)
+#   oc get route descheduler-vm-tester -n $(NS) -o jsonpath='https://{.spec.host}{"\n"}'   # route URL
 
 .PHONY: dev
 dev: ## Run the controller locally against your current kubeconfig
